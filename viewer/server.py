@@ -4,16 +4,22 @@ import argparse
 import json
 import os
 import re
+import signal
+import socket
+import subprocess
 import webbrowser
+from contextlib import suppress
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from threading import Thread
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 ID = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 WORKS_ROUTE = re.compile(rf"/api/projects/({ID})/works(?:/({ID}))?")
+VITE_PACKAGE = "vite@8.4.1"
 
 
 def works_folder(project):
@@ -77,7 +83,7 @@ class ViewerHandler(SimpleHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         # Allow writes only from the viewer served on this local origin.
-        port = self.server.server_port
+        port = getattr(self.server, "viewer_port", self.server.server_port)
         host = self.headers.get("Host")
         local_hosts = {"127.0.0.1", "localhost"}
         allowed_hosts = local_hosts if port == 80 else {f"{name}:{port}" for name in local_hosts}
@@ -120,11 +126,58 @@ class ViewerHandler(SimpleHTTPRequestHandler):
         self.end_headers()
 
 
+def run_vite(port, open_browser):
+    if port == 0:
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+
+    def stop(_signum, _frame):
+        raise SystemExit(143)
+
+    signal.signal(signal.SIGTERM, stop)
+    with TemporaryDirectory(prefix="art-viewer-vite-") as cache:
+        with ThreadingHTTPServer(("127.0.0.1", 0), ViewerHandler) as server:
+            server.viewer_port = port
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            env = dict(os.environ, ART_VIEWER_API=f"http://127.0.0.1:{server.server_port}", ART_VIEWER_VITE_CACHE=cache)
+            command = ["npm", "exec", "--yes", "--package", VITE_PACKAGE, "--", "vite",
+                       "--configLoader", "native", "--port", str(port)]
+            if open_browser:
+                command += ["--open", "/viewer/"]
+            try:
+                vite = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
+                try:
+                    return vite.wait()
+                except KeyboardInterrupt:
+                    return 130
+                finally:
+                    # npm launches Vite as a descendant, so signal the whole group.
+                    with suppress(ProcessLookupError):
+                        os.killpg(vite.pid, signal.SIGTERM)
+                    try:
+                        vite.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        with suppress(ProcessLookupError):
+                            os.killpg(vite.pid, signal.SIGKILL)
+                        vite.wait()
+            except FileNotFoundError:
+                print("Vite の起動には Node.js と npm が必要です。", flush=True)
+                return 1
+            finally:
+                server.shutdown()
+                worker.join()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-open", action="store_true")
+    parser.add_argument("--vite", action="store_true")
     args = parser.parse_args()
+    if args.vite:
+        return run_vite(args.port, open_browser=not args.no_open)
     with ThreadingHTTPServer(("127.0.0.1", args.port), ViewerHandler) as server:
         url = f"http://127.0.0.1:{server.server_port}/viewer/"
         print(url, flush=True)
@@ -137,4 +190,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
