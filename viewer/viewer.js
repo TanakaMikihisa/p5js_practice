@@ -39,8 +39,9 @@ function readSaved() {
         strength: old.strength, spacing: old.spacing, excludedModes: old.excludedModes
       }));
     }
-    if (Number.isInteger(data.selected) && within(data.selected, 0, defaults.length - 1) &&
-        Array.isArray(data.samples) && data.samples.length === defaults.length &&
+    if (Number.isInteger(data.selected) && within(data.selected, 0, data.samples.length - 1) &&
+        Array.isArray(data.samples) && data.samples.length >= defaults.length &&
+        data.samples.slice(defaults.length).every(work => typeof work.name === 'string' && work.name.trim()) &&
         data.samples.every(sample => validParameters(sample.algorithm, viewerProject.algorithm) &&
           Array.isArray(sample.palette) && sample.palette.length >= 2 &&
           sample.palette.every(color => /^#[0-9a-f]{6}$/i.test(color)) &&
@@ -63,6 +64,7 @@ const usedColors = new Set();
 let minusColor;
 let removableColor;
 function visibleSources() {
+  if (selected >= defaults.length) return [];
   return sources.filter(source => !source.excludedModes?.includes(selected));
 }
 function markEdited() {
@@ -123,18 +125,29 @@ function refresh() {
   if (playing) nextFrame = setTimeout(refresh, 1000 / 15);
 }
 
-viewerProject.modes.forEach((name, index) => {
+const nameInput = document.querySelector('#work-name');
+function newWork(name) {
+  return {name, algorithm: initialValues(viewerProject.algorithm), palette: [...defaults[0].palette], pieces: []};
+}
+
+function addWorkButton(sample, index) {
+  const name = viewerProject.modes[index] ?? sample.name;
   const button = document.createElement('button');
   button.setAttribute('aria-label', name);
   button.setAttribute('aria-pressed', String(index === selected));
-  const thumbnail = document.createElement('canvas');
-  thumbnail.width = 90;
-  thumbnail.height = 160;
-  const ctx = thumbnail.getContext('2d');
-  const preview = ctx.createImageData(thumbnail.width, thumbnail.height);
-  viewerProject.createRenderer(preview.width, preview.height)(preview.data, 0, [], defaults[index]);
-  ctx.putImageData(preview, 0, 0);
-  button.append(thumbnail);
+  if (index < defaults.length) {
+    const thumbnail = document.createElement('canvas');
+    thumbnail.width = 90;
+    thumbnail.height = 160;
+    const ctx = thumbnail.getContext('2d');
+    const preview = ctx.createImageData(thumbnail.width, thumbnail.height);
+    viewerProject.createRenderer(preview.width, preview.height)(preview.data, 0, [], defaults[index]);
+    ctx.putImageData(preview, 0, 0);
+    button.append(thumbnail);
+  } else {
+    button.className = 'work-button';
+    button.textContent = name;
+  }
   presets.append(button);
   button.onclick = () => {
     if (index === selected) return;
@@ -146,7 +159,34 @@ viewerProject.modes.forEach((name, index) => {
     markEdited();
     refresh();
   };
-});
+}
+samples.forEach(addWorkButton);
+document.querySelector('#create').onclick = () => {
+  const work = newWork('無題 ' + (samples.length - defaults.length + 1));
+  samples.push(work);
+  addWorkButton(work, samples.length - 1);
+  presets.lastElementChild.click();
+  nameInput.focus();
+  nameInput.select();
+};
+nameInput.onblur = () => {
+  const work = samples[selected];
+  if (selected < defaults.length) return;
+  const name = nameInput.value.trim() || work.name;
+  nameInput.value = name;
+  if (name === work.name) return;
+  work.name = name;
+  const button = presets.children[selected];
+  button.textContent = name;
+  button.setAttribute('aria-label', name);
+  art.setAttribute('aria-label', name);
+  markEdited();
+};
+nameInput.onkeydown = event => {
+  if (event.isComposing) return;
+  if (event.key === 'Escape') nameInput.value = samples[selected].name;
+  if (event.key === 'Enter' || event.key === 'Escape') nameInput.blur();
+};
 
 function updatePlayback() {
   playButton.classList.toggle('paused', !playing);
@@ -199,8 +239,6 @@ function makeControls(container, parameters, values, onChange) {
       values[p.key] = input.valueAsNumber;
       output.value = input.value;
       onChange();
-      markEdited();
-      refresh();
     };
     label.append(caption, input, output);
     container.append(label);
@@ -216,7 +254,7 @@ function addMarker(point, vortex) {
   const marker = document.createElement('button');
   positions.set(marker, point);
   marker.className = vortex ? 'marker vortex' : 'marker';
-  marker.setAttribute('aria-label', vortex ? 'サンプルの構成物を調整' : '波紋の構成物を調整');
+  marker.setAttribute('aria-label', vortex ? '構成物を調整' : '波紋の構成物を調整');
   marker.setAttribute('aria-haspopup', 'dialog');
   marker.setAttribute('aria-expanded', 'false');
   placeMarker(marker, point);
@@ -227,6 +265,8 @@ function addMarker(point, vortex) {
     const parameters = viewerProject.parameters.filter(({key}) => key !== 'x' && key !== 'y');
     makeControls(document.querySelector('#parameters'), parameters, point, () => {
       placeMarker(marker, point);
+      markEdited();
+      refresh();
     });
     marker.setAttribute('aria-expanded', 'true');
     editor.hidden = false;
@@ -250,28 +290,63 @@ function syncColorUsage() {
   minusColor.title = removableColor ? removableColor + ' を削除' : '表示中の色を使用しています';
 }
 
+const colorDialog = document.querySelector('#color-editor');
+const hexInput = document.querySelector('#hex');
+const rgbControls = ['R', 'G', 'B'].map(key => ({key, label: key, min: 0, max: 255, step: 1}));
+function editColor(label, color, apply) {
+  const values = {};
+  const channels = document.querySelector('#channels');
+  const preview = document.querySelector('#color-preview');
+  function readHex() {
+    preview.style.backgroundColor = hexInput.value;
+    rgbControls.forEach(({key}, i) => {
+      values[key] = parseInt(hexInput.value.slice(1 + 2*i, 3 + 2*i), 16);
+      const row = channels.children[i];
+      if (row) {
+        row.querySelector('input').value = values[key];
+        row.querySelector('output').value = values[key];
+      }
+    });
+  }
+  hexInput.value = color;
+  readHex();
+  makeControls(channels, rgbControls, values, () => {
+    hexInput.value = '#' + rgbControls.map(({key}) => values[key].toString(16).padStart(2, '0')).join('');
+    preview.style.backgroundColor = hexInput.value;
+  });
+  hexInput.oninput = () => { if (hexInput.validity.valid) readHex(); };
+  document.querySelector('#color-heading').textContent = label;
+  document.querySelector('#color-form').onsubmit = event => {
+    event.preventDefault();
+    colorDialog.close();
+    apply(hexInput.value.toLowerCase());
+  };
+  colorDialog.showModal();
+}
+document.querySelector('#cancel-color').onclick = () => colorDialog.close();
+
 function showColors(paletteColors) {
   const colors = document.querySelector('#colors');
   colors.replaceChildren();
   const active = new Set(paletteColors.map(color => color.toLowerCase()));
   function addSwatch(color, index) {
-    const input = document.createElement('input');
-    input.type = 'color';
-    input.value = color;
-    input.setAttribute('aria-label', index >= 0 ? 'パレット色 ' + (index + 1) : '予備色 ' + color);
-    input.title = color;
-    input.oninput = () => {
-      const previous = color;
-      color = input.value;
-      if (index >= 0) paletteColors[index] = color;
-      if (!paletteColors.some(c => c.toLowerCase() === previous)) colorBank.delete(previous);
-      colorBank.add(color);
-      input.title = color;
+    const swatch = document.createElement('button');
+    const label = index >= 0 ? 'パレット色 ' + (index + 1) : '予備色';
+    swatch.style.backgroundColor = color;
+    swatch.title = label + ' ' + color;
+    swatch.setAttribute('aria-label', swatch.title);
+    swatch.setAttribute('aria-haspopup', 'dialog');
+    swatch.onclick = () => editColor(label, color, next => {
+      if (index >= 0) paletteColors[index] = next;
+      if (!paletteColors.some(c => c.toLowerCase() === color)) colorBank.delete(color);
+      colorBank.add(next);
       markEdited();
       refresh();
-    };
-    input.onchange = () => showColors(paletteColors);
-    colors.append(input);
+      showColors(paletteColors);
+      const buttons = [...colors.querySelectorAll('button')];
+      buttons.find(button => button.title === label + ' ' + next)?.focus();
+    });
+    colors.append(swatch);
   }
   paletteColors.forEach((color, index) => {
     color = color.toLowerCase();
@@ -310,14 +385,17 @@ function showSample(refill = true) {
   const sample = samples[selected];
   for (const vortex of sample.pieces) addMarker(vortex, true);
   for (const source of visibleSources()) addMarker(source, false);
-  document.querySelector('#sample-name').textContent = viewerProject.modes[selected];
-  art.setAttribute('aria-label', viewerProject.modes[selected]);
+  const presetName = document.querySelector('#sample-name');
+  presetName.textContent = viewerProject.modes[selected] ?? '';
+  nameInput.hidden = selected < defaults.length;
+  nameInput.value = sample.name ?? '';
+  art.setAttribute('aria-label', viewerProject.modes[selected] ?? sample.name);
   usedColors.clear();
   if (refill) {
     for (const color of sample.palette) colorBank.add(color.toLowerCase());
   }
   showColors(sample.palette);
-  makeControls(document.querySelector('#algorithm'), viewerProject.algorithm, sample.algorithm, () => {});
+  makeControls(document.querySelector('#algorithm'), viewerProject.algorithm, sample.algorithm, () => { markEdited(); refresh(); });
 }
 
 surface.onclick = event => {
@@ -327,8 +405,10 @@ surface.onclick = event => {
     x: event.detail ? Math.round(720 * (event.clientX - rect.left) / rect.width) : 360,
     y: event.detail ? Math.round(1280 * (event.clientY - rect.top) / rect.height) : 640
   });
-  sources.push(source);
-  addMarker(source, false).click();
+  const custom = selected >= defaults.length;
+  const list = custom ? samples[selected].pieces : sources;
+  list.push(source);
+  addMarker(source, custom).click();
   markEdited();
   refresh();
 };
@@ -345,12 +425,12 @@ document.querySelector('#remove').onclick = () => {
 
 document.querySelector('#reset').onclick = () => {
   closeEditor();
-  samples[selected] = structuredClone(defaults[selected]);
+  samples[selected] = selected < defaults.length ? structuredClone(defaults[selected]) : newWork(samples[selected].name);
   // New ripples are shared across modes. Reset their visibility only here.
   for (const source of visibleSources()) {
     source.excludedModes ??= [];
     source.excludedModes.push(selected);
-    if (source.excludedModes.length === samples.length) sources.splice(sources.indexOf(source), 1);
+    if (source.excludedModes.length === defaults.length) sources.splice(sources.indexOf(source), 1);
   }
   showSample();
   markEdited();
@@ -359,7 +439,7 @@ document.querySelector('#reset').onclick = () => {
 
 document.querySelector('#save').onclick = () => {
   try {
-    localStorage.setItem(storageKey, JSON.stringify({version: 2, selected, samples, sources, colorBank: [...colorBank]}));
+    localStorage.setItem(storageKey, JSON.stringify({version: 3, selected, samples, sources, colorBank: [...colorBank]}));
     statusLine.textContent = '保存しました';
   } catch {
     statusLine.textContent = 'このブラウザに保存できませんでした';
