@@ -16,7 +16,7 @@
         <button id="surface" aria-label="作品に構成物を置く"><canvas id="art" width="360" height="640" role="img" aria-label="Spectrum waves"></canvas></button>
         <div id="markers"></div>
       </div>
-      <div id="editor" role="dialog" aria-label="選択した点の調整" hidden>
+      <div class="panel" id="editor" role="dialog" aria-label="選択した点の調整" hidden>
         <h2>構成物</h2>
         <div id="parameters"></div>
         <div class="actions">
@@ -27,16 +27,16 @@
     </section>
     <aside aria-label="作品の選択と再生">
       <div class="rack">
-        <h1>Iridescent fields</h1>
-        <div id="presets" role="group" aria-label="表示モード"></div>
-        <div class="sample-name" id="sample-name"></div>
+        <header><h1>Iridescent fields</h1><button class="pill" id="create">＋ 新規作成</button></header>
+        <div id="presets" role="group" aria-label="作品を選択"></div>
+        <div class="sample-name"><span id="sample-name"></span><input id="work-name" aria-label="作品名" hidden></div>
         <h2>作品全体</h2>
         <section id="algorithm" aria-label="描画パラメータ"></section>
         <h2>パレット</h2>
         <div id="colors"></div>
         <div class="transport">
           <canvas id="levels" width="224" height="48" role="img" aria-label="表示中の作品の輝度分布"></canvas>
-          <button id="reset" type="button" aria-label="このサンプルを初期状態に戻す" title="このサンプルを初期状態に戻す">↺</button>
+          <button id="reset" type="button" aria-label="この作品を初期状態に戻す" title="この作品を初期状態に戻す">↺</button>
           <button id="save" type="button">保存</button>
           <button id="play" aria-label="一時停止"></button>
         </div>
@@ -44,5 +44,15 @@
       </div>
     </aside>
   </main>
+  <dialog class="panel" id="color-editor" aria-labelledby="color-heading">
+    <form id="color-form">
+      <h2 id="color-heading">パレット色</h2>
+      <div class="color-value"><span id="color-preview"></span>
+        <label>HEX <input id="hex" required pattern="#[0-9A-Fa-f]{6}" maxlength="7" spellcheck="false"></label>
+      </div>
+      <div id="channels"></div>
+      <div class="actions"><button type="button" id="cancel-color">キャンセル</button><button class="pill">適用</button></div>
+    </form>
+  </dialog>
 </body>
 </html>
