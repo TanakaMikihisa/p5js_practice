@@ -29,7 +29,11 @@
     </section>
     <aside aria-label="作品の選択と再生">
       <div class="rack">
-        <header><h1>Iridescent fields</h1><button id="create" type="button" aria-label="新規作品を追加">＋</button></header>
+        <header>
+          <h1>Iridescent fields</h1>
+          <canvas id="levels" width="224" height="48" role="img" aria-label="表示中の作品の輝度分布"></canvas>
+          <button id="create" type="button" aria-label="新規作品を追加">＋</button>
+        </header>
         <div id="presets" class="card-strip" role="group" aria-label="作品を選択"></div>
         <div class="sample-name"><span id="sample-name"></span><input id="work-name" aria-label="作品名" hidden></div>
         <section id="algorithm" aria-label="描画パラメータ">
@@ -40,7 +44,15 @@
           <div id="color-tones" class="card-strip" role="group" aria-labelledby="tone-heading"></div>
         </section>
         <div class="transport">
-          <canvas id="levels" width="224" height="48" role="img" aria-label="表示中の作品の輝度分布"></canvas>
+          <div class="capture" role="group" aria-label="撮影">
+            <button id="capture-image" class="capture-button" type="button" aria-label="現在のフレームを画像で保存" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1"/><path d="m4 17 5-5 3 3 4-5 4 5"/></svg>
+            </button>
+            <button id="capture-video" class="capture-button" type="button" aria-label="約10秒の動画を保存" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg>
+            </button>
+            <span id="capture-status" class="visually-hidden" role="status"></span>
+          </div>
           <button id="reset" type="button" aria-label="この作品を初期状態に戻す" title="この作品を初期状態に戻す">↺</button>
           <button id="save" type="button" disabled>保存</button>
           <button id="play" aria-label="一時停止"></button>

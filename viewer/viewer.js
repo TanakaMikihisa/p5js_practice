@@ -1,4 +1,5 @@
 import {loadWorks, saveArtwork} from './storage.js';
+import {bindCapture} from './capture.js';
 
 const art = document.querySelector('#art');
 const context = art.getContext('2d');
@@ -70,9 +71,12 @@ let started = performance.now();
 let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 let nextFrame;
 
+function currentSeconds() {
+  return (elapsed + (playing ? performance.now() - started : 0)) / 1000;
+}
+
 function render() {
-  const seconds = (elapsed + (playing ? performance.now() - started : 0)) / 1000;
-  drawProject(frame.data, seconds, [], samples[selected]);
+  drawProject(frame.data, currentSeconds(), [], samples[selected]);
   context.putImageData(frame, 0, 0);
   updateDot();
   bins.fill(0);
@@ -496,6 +500,7 @@ showSample();
 saveButton.disabled = !writable;
 statusLine.textContent = notice;
 refresh();
+bindCapture(art, () => samples[selected], currentSeconds, viewerProject.createRenderer);
 document.querySelector('#done').onclick = () => closeEditor(true);
 document.addEventListener('pointerdown', event => {
   if (!editor.contains(event.target) && !surface.contains(event.target)) closeEditor();
