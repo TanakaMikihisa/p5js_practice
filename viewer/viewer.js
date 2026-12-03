@@ -8,6 +8,11 @@ const presets = document.querySelector('#presets');
 const storageKey = 'art-viewer:v1:' + viewerProject.id;
 const statusLine = document.querySelector('#status');
 const defaults = viewerProject.modes.map((_, i) => viewerProject.createSample(i));
+const colorTone = document.querySelector('#color-tone');
+viewerProject.modes.forEach((name, index) => colorTone.add(new Option(name, String(index))));
+const customTone = new Option('カスタム', 'custom');
+customTone.disabled = true;
+colorTone.add(customTone);
 function within(value, min, max) {
   return Number.isFinite(value) && value >= min && value <= max;
 }
@@ -325,7 +330,20 @@ function editColor(label, color, apply) {
 }
 document.querySelector('#cancel-color').onclick = () => colorDialog.close();
 
+colorTone.onchange = () => {
+  const colors = [...defaults[Number(colorTone.value)].palette];
+  samples[selected].palette = colors;
+  for (const color of colors) colorBank.add(color.toLowerCase());
+  usedColors.clear();
+  showColors(colors);
+  markEdited();
+  refresh();
+};
+
 function showColors(paletteColors) {
+  const preset = defaults.findIndex(({palette}) => palette.length === paletteColors.length &&
+    palette.every((color, i) => color.toLowerCase() === paletteColors[i].toLowerCase()));
+  colorTone.value = preset < 0 ? 'custom' : String(preset);
   const colors = document.querySelector('#colors');
   colors.replaceChildren();
   const active = new Set(paletteColors.map(color => color.toLowerCase()));
@@ -395,7 +413,7 @@ function showSample(refill = true) {
     for (const color of sample.palette) colorBank.add(color.toLowerCase());
   }
   showColors(sample.palette);
-  makeControls(document.querySelector('#algorithm'), viewerProject.algorithm, sample.algorithm, () => { markEdited(); refresh(); });
+  makeControls(document.querySelector('#work-controls'), viewerProject.algorithm, sample.algorithm, () => { markEdited(); refresh(); });
 }
 
 surface.onclick = event => {
