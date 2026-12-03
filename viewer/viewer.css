@@ -45,8 +45,14 @@ button { display: grid; place-items: center; padding: 0; background: transparent
 #presets canvas { border-radius: 4px 4px 0 0; display: block; width: 100%; height: auto; }
 .card-name { width: 100%; padding: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 11px/1.4 system-ui, sans-serif; }
 button:focus-visible { outline: 1px solid currentColor; outline-offset: 4px; }
-.transport { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #303030; margin-top: 36px; padding-top: 14px; }
-#levels { width: 55%; height: 24px; }
+.transport { display: flex; align-items: center; justify-content: space-between; gap: clamp(2px, 1.4vw, 12px); padding-top: 14px; }
+.capture { display: flex; gap: 4px; margin-right: auto; }
+.capture-button { position: relative; width: 36px; height: 36px; border: 1px solid #484848; border-radius: 50%; }
+.capture-button:enabled:not([aria-disabled="true"]):hover { background: #292929; }
+.capture-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#capture-video[aria-busy="true"]::after { content: ""; position: absolute; inset: -1px; border: 1px solid transparent; border-top-color: currentColor; border-radius: 50%; animation: capture-spin 1s linear infinite; }
+@keyframes capture-spin { to { transform: rotate(360deg); } }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #play { width: 44px; height: 44px; border: 1px solid #444; border-radius: 50%; }
 #play::before { content: ""; width: 5px; height: 12px; border-inline: 2px solid currentColor; }
 #play.paused::before { width: 0; height: 0; border: solid transparent; border-width: 6px 0 6px 9px; border-left-color: currentColor; margin-left: 2px; }
@@ -55,9 +61,12 @@ button:focus-visible { outline: 1px solid currentColor; outline-offset: 4px; }
   .art-surface { width: min(80vw, 32svh); margin: 4svh auto; }
   aside { border-left: 0; border-top: 1px solid #282828; padding: 20px 0; }
   .rack { width: min(75%, 260px); }
-  .transport { margin-top: 20px; padding-top: 6px; }
+  .transport { padding-top: 6px; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::after { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::after { transition: none !important; }
+  #capture-video[aria-busy="true"]::after { animation: none; border-color: currentColor; }
+}
 
 .marker { position: absolute; transform: translate(-50%, -50%); width: 32px; height: 32px; border-radius: 50%; }
 .marker::before { content: ""; width: 8px; height: 8px; border: 1px solid #ebebe9; border-radius: 50%; box-shadow: 0 0 0 1px #151515; }
@@ -70,8 +79,6 @@ button:focus-visible { outline: 1px solid currentColor; outline-offset: 4px; }
 #algorithm label, #parameters label { display: grid; grid-template-columns: 3.4em 1fr 3em; align-items: center; gap: 8px; min-height: 36px; font: 12px system-ui, sans-serif; text-align: left; }
 output { text-align: right; font-variant-numeric: tabular-nums; color: #aaa; }
 .marker.vortex::before { border-radius: 2px; transform: rotate(45deg); }
-.transport { margin-top: 0; border-top: 0; gap: 12px; }
-#levels { width: 35%; margin-right: auto; }
 #save { border: 1px solid #555; border-radius: 18px; padding: 7px 16px; font: inherit; }
 #status { min-height: 1.4em; margin-top: 6px; color: #aaa; font-size: 11px; }
 
@@ -90,7 +97,7 @@ output { text-align: right; font-variant-numeric: tabular-nums; color: #aaa; }
 
 #reset { flex: 0 0 40px; height: 44px; font: 24px/1 system-ui, sans-serif; }
 #save, #play { flex-shrink: 0; }
-#levels { min-width: 0; }
+#levels { flex: 0 1 112px; width: 112px; min-width: 0; height: 24px; margin-left: auto; }
 
 .rack h2 { font: 500 12px system-ui, sans-serif; color: #bbb; margin: 14px 0 6px; }
 #algorithm label, #parameters label { grid-template-columns: 6em minmax(0, 1fr) 3em; }
