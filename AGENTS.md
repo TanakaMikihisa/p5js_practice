@@ -7,6 +7,8 @@
 
 ## プロジェクト構成
 
+サンプルと作品の配置、パラメータ、保存先は [.agent/rules/project_base_rule.mdc](.agent/rules/project_base_rule.mdc) に従う。
+
 作品を追加・移動したら、この図と [作品一覧](projects/README.md) の入口を更新する。矢印はブラウザが読み込む順序を表す。
 
 ```text
