@@ -8,11 +8,30 @@ const presets = document.querySelector('#presets');
 const storageKey = 'art-viewer:v1:' + viewerProject.id;
 const statusLine = document.querySelector('#status');
 const defaults = viewerProject.modes.map((_, i) => viewerProject.createSample(i));
-const colorTone = document.querySelector('#color-tone');
-viewerProject.modes.forEach((name, index) => colorTone.add(new Option(name, String(index))));
-const customTone = new Option('カスタム', 'custom');
-customTone.disabled = true;
-colorTone.add(customTone);
+const toneStrip = document.querySelector('#color-tones');
+const toneStorageKey = storageKey + ':tones';
+const tones = defaults.map((sample, i) => ({name: viewerProject.modes[i], palette: sample.palette}));
+
+function validPalette(palette) {
+  return Array.isArray(palette) && palette.length >= 2 &&
+    palette.every(color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color));
+}
+function validStops({palette, stops}) {
+  return stops === undefined || (Array.isArray(stops) && stops.length === palette.length &&
+    stops[0] === 0 && stops.at(-1) === 1 &&
+    stops.every((stop, i) => Number.isFinite(stop) && (i === 0 || stop > stops[i - 1])));
+}
+function stopPositions({palette, stops}) {
+  return stops ?? palette.map((_, i) => i / (palette.length - 1));
+}
+try {
+  const stored = JSON.parse(localStorage.getItem(toneStorageKey) ?? '[]');
+  for (const tone of stored) {
+    if (typeof tone?.name === 'string' && tone.name.trim() && validPalette(tone.palette) && validStops(tone)) tones.push(tone);
+  }
+} catch {
+  console.warn('保存した色調を読み込めませんでした');
+}
 function within(value, min, max) {
   return Number.isFinite(value) && value >= min && value <= max;
 }
@@ -48,8 +67,7 @@ function readSaved() {
         Array.isArray(data.samples) && data.samples.length >= defaults.length &&
         data.samples.slice(defaults.length).every(work => typeof work.name === 'string' && work.name.trim()) &&
         data.samples.every(sample => validParameters(sample.algorithm, viewerProject.algorithm) &&
-          Array.isArray(sample.palette) && sample.palette.length >= 2 &&
-          sample.palette.every(color => /^#[0-9a-f]{6}$/i.test(color)) &&
+          validPalette(sample.palette) && validStops(sample) &&
           Array.isArray(sample.pieces) && sample.pieces.every(v => validParameters(v, viewerProject.parameters))) &&
         Array.isArray(data.sources) && data.sources.every(s => validParameters(s, viewerProject.parameters) &&
           (s.excludedModes === undefined || (Array.isArray(s.excludedModes) &&
@@ -63,23 +81,19 @@ function readSaved() {
 const saved = readSaved();
 const samples = saved?.samples ?? structuredClone(defaults);
 const sources = saved?.sources ?? [];
-const colorBank = new Set((Array.isArray(saved?.colorBank) ? saved.colorBank : [])
-  .filter(color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)).map(color => color.toLowerCase()));
-const usedColors = new Set();
-let minusColor;
-let removableColor;
 function visibleSources() {
   if (selected >= defaults.length) return [];
   return sources.filter(source => !source.excludedModes?.includes(selected));
 }
 function markEdited() {
   statusLine.textContent = '未保存';
+  if (selected >= defaults.length) drawThumbnail(selected);
 }
 const drawProject = viewerProject.createRenderer(art.width, art.height);
 const surface = document.querySelector('#surface');
 const editor = document.querySelector('#editor');
 const markers = document.querySelector('#markers');
-const palette = surface.parentElement;
+const artSurface = surface.parentElement;
 const dot = document.createElement('span');
 dot.className = 'pointer-dot';
 dot.hidden = true;
@@ -97,6 +111,9 @@ let drawnPosition;
 let dotFrame = 0;
 let activeSource;
 let activeMarker;
+let editorDrag;
+let editorPosition;
+let pendingCopy;
 let selected = saved?.selected ?? 0;
 let elapsed = 0;
 let started = performance.now();
@@ -105,8 +122,7 @@ let nextFrame;
 
 function render() {
   const seconds = (elapsed + (playing ? performance.now() - started : 0)) / 1000;
-  drawProject(frame.data, seconds, visibleSources(), samples[selected], usedColors);
-  syncColorUsage();
+  drawProject(frame.data, seconds, visibleSources(), samples[selected]);
   context.putImageData(frame, 0, 0);
   updateDot();
   bins.fill(0);
@@ -135,29 +151,46 @@ function newWork(name) {
   return {name, algorithm: initialValues(viewerProject.algorithm), palette: [...defaults[0].palette], pieces: []};
 }
 
+const cards = [];
+const thumbnailFrame = new ImageData(90, 160);
+const renderThumbnail = viewerProject.createRenderer(thumbnailFrame.width, thumbnailFrame.height);
+
+function drawThumbnail(index) {
+  const canvas = cards[index].querySelector('canvas');
+  renderThumbnail(thumbnailFrame.data, 0, [], samples[index]);
+  canvas.getContext('2d').putImageData(thumbnailFrame, 0, 0);
+}
+
 function addWorkButton(sample, index) {
   const name = viewerProject.modes[index] ?? sample.name;
+  const card = document.createElement('div');
+  card.className = 'preset-card';
+  if (index === 0 || index === defaults.length) {
+    const label = document.createElement('span');
+    label.className = 'group-label';
+    label.textContent = index === 0 ? 'Sample' : 'Works';
+    card.append(label);
+  }
+  if (index === 0) card.classList.add('first-sample');
   const button = document.createElement('button');
+  button.className = 'card-button';
   button.setAttribute('aria-label', name);
   button.setAttribute('aria-pressed', String(index === selected));
-  if (index < defaults.length) {
-    const thumbnail = document.createElement('canvas');
-    thumbnail.width = 90;
-    thumbnail.height = 160;
-    const ctx = thumbnail.getContext('2d');
-    const preview = ctx.createImageData(thumbnail.width, thumbnail.height);
-    viewerProject.createRenderer(preview.width, preview.height)(preview.data, 0, [], defaults[index]);
-    ctx.putImageData(preview, 0, 0);
-    button.append(thumbnail);
-  } else {
-    button.className = 'work-button';
-    button.textContent = name;
-  }
-  presets.append(button);
+  const canvas = document.createElement('canvas');
+  canvas.width = thumbnailFrame.width;
+  canvas.height = thumbnailFrame.height;
+  const caption = document.createElement('span');
+  caption.className = 'card-name';
+  caption.textContent = name;
+  button.append(canvas, caption);
+  card.append(button);
+  cards[index] = button;
+  drawThumbnail(index);
+  presets.insertBefore(card, index >= defaults.length ? cards[0].parentElement : null);
   button.onclick = () => {
     if (index === selected) return;
     closeEditor();
-    presets.children[selected].setAttribute('aria-pressed', 'false');
+    cards[selected].setAttribute('aria-pressed', 'false');
     selected = index;
     button.setAttribute('aria-pressed', 'true');
     showSample();
@@ -166,11 +199,32 @@ function addWorkButton(sample, index) {
   };
 }
 samples.forEach(addWorkButton);
+presets.addEventListener('wheel', event => {
+  const {deltaMode, deltaX, deltaY} = event;
+  if (!event.cancelable || event.ctrlKey || event.shiftKey || deltaX || !deltaY) return;
+
+  const maxScrollLeft = presets.scrollWidth - presets.clientWidth;
+  const scrollLeft = presets.scrollLeft;
+  if (maxScrollLeft <= 0 ||
+      (deltaY < 0 && scrollLeft <= 0) ||
+      (deltaY > 0 && scrollLeft >= maxScrollLeft - 1)) return;
+
+  let distance = deltaY;
+  if (deltaMode === WheelEvent.DOM_DELTA_LINE) {
+    distance *= parseFloat(getComputedStyle(presets).lineHeight);
+  } else if (deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+    distance *= presets.clientWidth;
+  }
+  event.preventDefault();
+  presets.scrollLeft += distance;
+}, {passive: false});
 document.querySelector('#create').onclick = () => {
   const work = newWork('無題 ' + (samples.length - defaults.length + 1));
   samples.push(work);
   addWorkButton(work, samples.length - 1);
-  presets.lastElementChild.click();
+  const button = cards[samples.length - 1];
+  button.click();
+  button.scrollIntoView({block: 'nearest', inline: 'nearest'});
   nameInput.focus();
   nameInput.select();
 };
@@ -181,8 +235,8 @@ nameInput.onblur = () => {
   nameInput.value = name;
   if (name === work.name) return;
   work.name = name;
-  const button = presets.children[selected];
-  button.textContent = name;
+  const button = cards[selected];
+  button.querySelector('.card-name').textContent = name;
   button.setAttribute('aria-label', name);
   art.setAttribute('aria-label', name);
   markEdited();
@@ -212,21 +266,35 @@ updatePlayback();
 
 function positionEditor() {
   if (editor.hidden) return;
-  const rect = activeMarker.getBoundingClientRect();
   const margin = 8;
   const width = editor.offsetWidth;
   const height = editor.offsetHeight;
-  const left = rect.right + width + margin < innerWidth ? rect.right : rect.left - width;
+  let position = editorPosition;
+  if (!position) {
+    const rect = activeMarker.getBoundingClientRect();
+    const left = rect.right + width + margin < innerWidth ? rect.right : rect.left - width;
+    position = {left, top: rect.top - height / 2};
+  }
+  const {left, top} = position;
   editor.style.left = Math.max(margin, Math.min(left, innerWidth - width - margin)) + 'px';
-  editor.style.top = Math.max(margin, Math.min(rect.top - height / 2, innerHeight - height - margin)) + 'px';
+  editor.style.top = Math.max(margin, Math.min(top, innerHeight - height - margin)) + 'px';
 }
 
 function closeEditor(restoreFocus = false) {
   if (editor.hidden) return;
+  if (editorDrag && editor.hasPointerCapture(editorDrag.id)) editor.releasePointerCapture(editorDrag.id);
+  editorDrag = editorPosition = null;
   editor.hidden = true;
   activeMarker.setAttribute('aria-expanded', 'false');
   if (restoreFocus) activeMarker.focus({preventScroll: true});
   activeSource = activeMarker = null;
+}
+
+function cancelCopyPlacement() {
+  if (!pendingCopy) return;
+  pendingCopy = null;
+  artSurface.classList.remove('placing-copy');
+  surface.setAttribute('aria-label', '作品に構成物を置く');
 }
 
 function makeControls(container, parameters, values, onChange) {
@@ -264,6 +332,7 @@ function addMarker(point, vortex) {
   marker.setAttribute('aria-expanded', 'false');
   placeMarker(marker, point);
   marker.onclick = () => {
+    cancelCopyPlacement();
     closeEditor();
     activeSource = point;
     activeMarker = marker;
@@ -282,123 +351,79 @@ function addMarker(point, vortex) {
   return marker;
 }
 
-function syncColorUsage() {
-  if (!minusColor) return;
-  const missing = [...usedColors].filter(color => !colorBank.has(color));
-  if (missing.length) {
-    for (const color of missing) colorBank.add(color);
-    showColors(samples[selected].palette);
-    return;
+const tonesPerPage = 4;
+
+function makeToneCard(name, index) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'card-button';
+  button.title = name;
+  button.setAttribute('aria-pressed', 'false');
+  const line = document.createElement('span');
+  line.className = 'tone-line';
+  line.setAttribute('aria-hidden', 'true');
+  const caption = document.createElement('span');
+  caption.className = 'card-name';
+  caption.textContent = name;
+  button.append(caption, line);
+  if (index % tonesPerPage === 0) {
+    const page = document.createElement('div');
+    page.className = 'tone-page';
+    toneStrip.append(page);
   }
-  removableColor = [...colorBank].reverse().find(color => !usedColors.has(color));
-  minusColor.disabled = !removableColor;
-  minusColor.title = removableColor ? removableColor + ' を削除' : '表示中の色を使用しています';
+  toneStrip.lastElementChild.append(button);
+  return {button, line};
 }
 
-const colorDialog = document.querySelector('#color-editor');
-const hexInput = document.querySelector('#hex');
-const rgbControls = ['R', 'G', 'B'].map(key => ({key, label: key, min: 0, max: 255, step: 1}));
-function editColor(label, color, apply) {
-  const values = {};
-  const channels = document.querySelector('#channels');
-  const preview = document.querySelector('#color-preview');
-  function readHex() {
-    preview.style.backgroundColor = hexInput.value;
-    rgbControls.forEach(({key}, i) => {
-      values[key] = parseInt(hexInput.value.slice(1 + 2*i, 3 + 2*i), 16);
-      const row = channels.children[i];
-      if (row) {
-        row.querySelector('input').value = values[key];
-        row.querySelector('output').value = values[key];
-      }
-    });
-  }
-  hexInput.value = color;
-  readHex();
-  makeControls(channels, rgbControls, values, () => {
-    hexInput.value = '#' + rgbControls.map(({key}) => values[key].toString(16).padStart(2, '0')).join('');
-    preview.style.backgroundColor = hexInput.value;
-  });
-  hexInput.oninput = () => { if (hexInput.validity.valid) readHex(); };
-  document.querySelector('#color-heading').textContent = label;
-  document.querySelector('#color-form').onsubmit = event => {
-    event.preventDefault();
-    colorDialog.close();
-    apply(hexInput.value.toLowerCase());
-  };
-  colorDialog.showModal();
+function showToneLine(line, tone) {
+  const stops = stopPositions(tone);
+  const colors = tone.palette.map((color, i) => color + ' ' + stops[i] * 100 + '%').join(', ');
+  line.style.backgroundImage = 'linear-gradient(to right, ' + colors + ')';
+  line.style.backgroundImage = 'linear-gradient(to right in srgb, ' + colors + ')';
 }
-document.querySelector('#cancel-color').onclick = () => colorDialog.close();
 
-colorTone.onchange = () => {
-  const colors = [...defaults[Number(colorTone.value)].palette];
-  samples[selected].palette = colors;
-  for (const color of colors) colorBank.add(color.toLowerCase());
-  usedColors.clear();
-  showColors(colors);
-  markEdited();
-  refresh();
-};
-
-function showColors(paletteColors) {
-  const preset = defaults.findIndex(({palette}) => palette.length === paletteColors.length &&
-    palette.every((color, i) => color.toLowerCase() === paletteColors[i].toLowerCase()));
-  colorTone.value = preset < 0 ? 'custom' : String(preset);
-  const colors = document.querySelector('#colors');
-  colors.replaceChildren();
-  const active = new Set(paletteColors.map(color => color.toLowerCase()));
-  function addSwatch(color, index) {
-    const swatch = document.createElement('button');
-    const label = index >= 0 ? 'パレット色 ' + (index + 1) : '予備色';
-    swatch.style.backgroundColor = color;
-    swatch.title = label + ' ' + color;
-    swatch.setAttribute('aria-label', swatch.title);
-    swatch.setAttribute('aria-haspopup', 'dialog');
-    swatch.onclick = () => editColor(label, color, next => {
-      if (index >= 0) paletteColors[index] = next;
-      if (!paletteColors.some(c => c.toLowerCase() === color)) colorBank.delete(color);
-      colorBank.add(next);
-      markEdited();
-      refresh();
-      showColors(paletteColors);
-      const buttons = [...colors.querySelectorAll('button')];
-      buttons.find(button => button.title === label + ' ' + next)?.focus();
-    });
-    colors.append(swatch);
-  }
-  paletteColors.forEach((color, index) => {
-    color = color.toLowerCase();
-    if (colorBank.has(color)) addSwatch(color, index);
-  });
-  for (const color of colorBank) {
-    if (!active.has(color)) addSwatch(color, -1);
-  }
-
-  minusColor = document.createElement('button');
-  minusColor.textContent = '−';
-  minusColor.setAttribute('aria-label', '未使用の色を削除');
-  minusColor.onclick = () => {
-    if (!removableColor || usedColors.has(removableColor)) return;
-    colorBank.delete(removableColor);
-    showColors(paletteColors);
-    markEdited();
-  };
-  const plus = document.createElement('button');
-  plus.textContent = '＋';
-  plus.setAttribute('aria-label', '末尾に色を追加');
-  plus.onclick = () => {
-    const color = paletteColors.at(-1);
-    paletteColors.push(color);
-    colorBank.add(color.toLowerCase());
-    showColors(paletteColors);
+const toneCards = tones.map((tone, index) => {
+  const {button, line} = makeToneCard(tone.name, index);
+  showToneLine(line, tone);
+  button.onclick = () => {
+    if (button.getAttribute('aria-pressed') === 'true') return;
+    const sample = samples[selected];
+    sample.toneName = tone.name;
+    sample.palette = [...tone.palette];
+    sample.stops = tone.stops && [...tone.stops];
+    selectTone(button);
     markEdited();
     refresh();
   };
-  colors.append(minusColor, plus);
-  syncColorUsage();
+  return button;
+});
+const customTone = makeToneCard('カスタム', tones.length);
+customTone.button.disabled = true;
+
+function selectTone(button) {
+  const previous = toneStrip.querySelector('[aria-pressed="true"]');
+  previous?.setAttribute('aria-pressed', 'false');
+  customTone.button.hidden = button !== customTone.button;
+  button.setAttribute('aria-pressed', 'true');
+
+  const page = button.parentElement.getBoundingClientRect();
+  toneStrip.scrollLeft += page.left - toneStrip.getBoundingClientRect().left;
 }
 
-function showSample(refill = true) {
+function showSampleTone(sample) {
+  const {palette, stops} = sample;
+  const matches = tone => tone.palette.length === palette.length &&
+    Boolean(tone.stops) === Boolean(stops) &&
+    tone.palette.every((color, i) => color.toLowerCase() === palette[i].toLowerCase() &&
+      (!tone.stops || tone.stops[i] === stops[i]));
+  const preferred = tones.findIndex(tone => tone.name === sample.toneName && matches(tone));
+  const index = preferred >= 0 ? preferred : tones.findIndex(matches);
+  if (index < 0) showToneLine(customTone.line, sample);
+  selectTone(toneCards[index] ?? customTone.button);
+}
+
+function showSample() {
+  cancelCopyPlacement();
   markers.replaceChildren();
   const sample = samples[selected];
   for (const vortex of sample.pieces) addMarker(vortex, true);
@@ -408,27 +433,39 @@ function showSample(refill = true) {
   nameInput.hidden = selected < defaults.length;
   nameInput.value = sample.name ?? '';
   art.setAttribute('aria-label', viewerProject.modes[selected] ?? sample.name);
-  usedColors.clear();
-  if (refill) {
-    for (const color of sample.palette) colorBank.add(color.toLowerCase());
-  }
-  showColors(sample.palette);
+  showSampleTone(sample);
   makeControls(document.querySelector('#work-controls'), viewerProject.algorithm, sample.algorithm, () => { markEdited(); refresh(); });
 }
 
 surface.onclick = event => {
+  if (!editor.hidden) {
+    closeEditor();
+    return;
+  }
   const rect = art.getBoundingClientRect();
-  const source = Object.fromEntries(viewerProject.parameters.map(p => [p.key, p.initial]));
+  const copy = pendingCopy;
+  const source = copy?.source ?? initialValues(viewerProject.parameters);
   Object.assign(source, {
     x: event.detail ? Math.round(720 * (event.clientX - rect.left) / rect.width) : 360,
     y: event.detail ? Math.round(1280 * (event.clientY - rect.top) / rect.height) : 640
   });
-  const custom = selected >= defaults.length;
-  const list = custom ? samples[selected].pieces : sources;
+  const local = copy?.local ?? (selected >= defaults.length);
+  const list = local ? samples[selected].pieces : sources;
   list.push(source);
-  addMarker(source, custom).click();
+  const marker = addMarker(source, local);
+  cancelCopyPlacement();
+  if (!copy) marker.click();
   markEdited();
   refresh();
+};
+
+document.querySelector('#duplicate').onclick = () => {
+  pendingCopy = {source: structuredClone(activeSource), local: activeMarker.classList.contains('vortex')};
+  closeEditor();
+  resetSnap();
+  artSurface.classList.add('placing-copy');
+  surface.setAttribute('aria-label', '複製先を選ぶ');
+  surface.focus({preventScroll: true});
 };
 
 document.querySelector('#remove').onclick = () => {
@@ -457,20 +494,37 @@ document.querySelector('#reset').onclick = () => {
 
 document.querySelector('#save').onclick = () => {
   try {
-    localStorage.setItem(storageKey, JSON.stringify({version: 3, selected, samples, sources, colorBank: [...colorBank]}));
+    localStorage.setItem(storageKey, JSON.stringify({version: 3, selected, samples, sources}));
     statusLine.textContent = '保存しました';
   } catch {
     statusLine.textContent = 'このブラウザに保存できませんでした';
   }
 };
-showSample(!Array.isArray(saved?.colorBank));
+showSample();
 refresh();
 document.querySelector('#done').onclick = () => closeEditor(true);
 document.addEventListener('pointerdown', event => {
-  if (!editor.contains(event.target)) closeEditor();
+  if (!editor.contains(event.target) && !surface.contains(event.target)) closeEditor();
+});
+editor.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 0 || editorDrag || event.target.closest('label, button')) return;
+  const {left, top} = editor.getBoundingClientRect();
+  editorDrag = {id: event.pointerId, offsetX: event.clientX - left, offsetY: event.clientY - top};
+  editor.setPointerCapture(event.pointerId);
+  event.preventDefault();
+});
+editor.addEventListener('pointermove', event => {
+  if (editorDrag?.id !== event.pointerId) return;
+  editorPosition = {left: event.clientX - editorDrag.offsetX, top: event.clientY - editorDrag.offsetY};
+  positionEditor();
+});
+editor.addEventListener('lostpointercapture', event => {
+  if (editorDrag?.id === event.pointerId) editorDrag = null;
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') closeEditor(true);
+  if (event.key !== 'Escape') return;
+  cancelCopyPlacement();
+  closeEditor(true);
 });
 window.addEventListener('resize', positionEditor);
 window.addEventListener('scroll', positionEditor, {passive: true});
@@ -506,7 +560,7 @@ function animateDot(time) {
     y = markerRect.top + markerRect.height / 2 - rect.top;
     lockedMarker = gesture.marker;
     dotTransition = null;
-  } else {
+  } else if (!pendingCopy) {
     const target = nearestMarker(pointer.x, pointer.y, snapRadius, lockedMarker);
     if (target?.marker !== lockedMarker) {
       lockedMarker = target?.marker;
@@ -533,33 +587,38 @@ function showDot(x, y) {
   dot.style.left = x + 'px';
   dot.style.top = y + 'px';
   dot.hidden = false;
-  document.body.classList.add('tracking');
+  document.documentElement.classList.add('tracking');
 }
 
-function hideDot() {
+function resetSnap() {
   pointer = null;
   cancelAnimationFrame(dotFrame);
   dotFrame = 0;
   lockedMarker = undefined;
   dotTransition = null;
   drawnPosition = null;
-  dot.hidden = true;
-  document.body.classList.remove('tracking');
 }
 
-palette.addEventListener('pointerdown', event => {
+function hideDot() {
+  resetSnap();
+  dot.hidden = true;
+  document.documentElement.classList.remove('tracking');
+}
+
+artSurface.addEventListener('pointerdown', event => {
   if (!event.isPrimary || event.button !== 0 || gesture) return;
   handledPointerClick = false;
+  if (pendingCopy || (!editor.hidden && surface.contains(event.target))) return;
   const mouse = event.pointerType === 'mouse';
   const target = nearestMarker(event.clientX, event.clientY, mouse ? snapRadius : 20, mouse ? lockedMarker : null);
   if (!target) return;
   const {marker} = target;
   gesture = {marker, id: event.pointerId, startX: event.clientX, startY: event.clientY,
     offsetX: target.dx, offsetY: target.dy, moved: false};
-  palette.setPointerCapture(event.pointerId);
+  artSurface.setPointerCapture(event.pointerId);
 });
 
-palette.addEventListener('pointermove', event => {
+artSurface.addEventListener('pointermove', event => {
   if (!event.isPrimary) return;
   if (event.pointerType === 'mouse') pointer = {x: event.clientX, y: event.clientY};
   else hideDot();
@@ -582,30 +641,33 @@ palette.addEventListener('pointermove', event => {
   updateDot();
 });
 
-palette.addEventListener('pointerup', event => {
+artSurface.addEventListener('pointerup', event => {
   if (gesture?.id !== event.pointerId) return;
   const {marker, moved} = gesture;
   gesture = null;
   handledPointerClick = true;
   if (!moved) marker.click();
-  if (!palette.matches(':hover') || !editor.hidden) hideDot();
+  if (!artSurface.matches(':hover') || !editor.hidden) {
+    resetSnap();
+    if (event.pointerType === 'mouse') showDot(event.clientX, event.clientY);
+  }
   else updateDot();
 });
 // Some browsers target the original surface for the click after capture ends.
-palette.addEventListener('click', event => {
+artSurface.addEventListener('click', event => {
   if (handledPointerClick && event.detail > 0) {
     handledPointerClick = false;
     event.stopImmediatePropagation();
   }
 }, true);
-palette.addEventListener('lostpointercapture', event => {
+artSurface.addEventListener('lostpointercapture', event => {
   if (gesture?.id === event.pointerId) gesture = null;
 });
-palette.addEventListener('pointerleave', hideDot);
+artSurface.addEventListener('pointerleave', resetSnap);
 document.addEventListener('pointermove', event => {
-  if (!event.isPrimary || palette.contains(event.target)) return;
+  if (!event.isPrimary || artSurface.contains(event.target)) return;
   if (event.pointerType === 'mouse') showDot(event.clientX, event.clientY);
   else hideDot();
-});
+}, true);
 document.documentElement.addEventListener('pointerleave', hideDot);
 window.addEventListener('blur', hideDot);

@@ -1,7 +1,18 @@
-function makeRamp(stops) {
+function makeRamp(stops, positions) {
   const colors = stops.map(hex => hex.slice(1).match(/../g).map(byte => parseInt(byte, 16)));
   const ramp = new Float32Array(2048 * 3);
+  let segment = 0;
   for (let i = 0; i < 2048; i++) {
+    if (positions) {
+      const position = i / 2047;
+      while (segment < positions.length - 2 && position > positions[segment + 1]) segment++;
+      const weight = (position - positions[segment]) / (positions[segment + 1] - positions[segment]);
+      for (let channel = 0; channel < 3; channel++) {
+        const a = colors[segment][channel];
+        ramp[i*3+channel] = a + (colors[segment + 1][channel] - a) * weight;
+      }
+      continue;
+    }
     const position = i / 2047 * (colors.length - 1);
     const index = Math.floor(position);
     const t = position - index;
@@ -24,10 +35,10 @@ function createRenderer(width, height) {
   let lastSeed, lastPalette, ramp;
   return (pixels, seconds, sources, sample, usedColors) => {
     const settings = sample.algorithm;
-    const paletteKey = sample.palette.join('');
+    const paletteKey = sample.palette.join('') + ':' + (sample.stops?.join(',') ?? '');
     if (paletteKey !== lastPalette) {
       lastPalette = paletteKey;
-      ramp = makeRamp(sample.palette);
+      ramp = makeRamp(sample.palette, sample.stops);
     }
     if (lastSeed !== settings.seed) {
       lastSeed = settings.seed;
