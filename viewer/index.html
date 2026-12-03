@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="viewer.css">
   <script defer src="../projects/iridescent-fields/sketch.js"></script>
   <script defer src="../projects/iridescent-fields/viewer-project.js"></script>
-  <script defer src="viewer.js"></script>
+  <script type="module" src="viewer.js"></script>
 </head>
 <body>
   <main>
@@ -42,7 +42,7 @@
         <div class="transport">
           <canvas id="levels" width="224" height="48" role="img" aria-label="表示中の作品の輝度分布"></canvas>
           <button id="reset" type="button" aria-label="この作品を初期状態に戻す" title="この作品を初期状態に戻す">↺</button>
-          <button id="save" type="button">保存</button>
+          <button id="save" type="button" disabled>保存</button>
           <button id="play" aria-label="一時停止"></button>
         </div>
         <div id="status" role="status"></div>

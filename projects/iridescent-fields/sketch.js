@@ -101,10 +101,19 @@ function setup(){
   pixelDensity(1);
   createCanvas(windowWidth,windowHeight);
   frameRate(15);
-  presetsForSketch = viewerProject.modes.map((_, i) => viewerProject.createSample(i));
   resizeField();
-  const select=document.getElementById('preset');
-  if(select)select.onchange=()=>waveMode=Number(select.value);
+  noLoop();
+  const select = document.getElementById('preset');
+  viewerProject.loadSamples().then(samples => {
+    presetsForSketch = samples;
+    select.replaceChildren(...samples.map(({name}, i) => new Option(`${String(i + 1).padStart(2, '0')} — ${name}`, i)));
+    select.disabled = false;
+    select.onchange = () => waveMode = Number(select.value);
+    loop();
+  }).catch(error => {
+    select.replaceChildren(new Option('サンプルを読み込めませんでした'));
+    console.error(error);
+  });
 }
 function resizeField(){
   const h=Math.min(height,width*16/9,640);
@@ -112,6 +121,7 @@ function resizeField(){
   drawField = createRenderer(frameBuffer.width, frameBuffer.height);
 }
 function draw(){
+  if (!presetsForSketch) return;
   frameBuffer.loadPixels();
   drawField(frameBuffer.pixels, millis()/1000, [], presetsForSketch[waveMode]);
   frameBuffer.updatePixels();
@@ -120,7 +130,7 @@ function draw(){
   image(frameBuffer,(width-w)/2,(height-h)/2,w,h);
 }
 function keyPressed(){
-  if(['1','2','3'].includes(key)){
+  if(/^[1-9]$/.test(key) && Number(key) <= presetsForSketch?.length){
     waveMode=Number(key)-1;
     const select=document.getElementById('preset');
     if(select)select.value=String(waveMode);

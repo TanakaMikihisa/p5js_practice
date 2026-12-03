@@ -1,3 +1,5 @@
+import {loadWorks, saveArtwork} from './storage.js';
+
 const art = document.querySelector('#art');
 const context = art.getContext('2d');
 const frame = context.createImageData(art.width, art.height);
@@ -5,88 +7,36 @@ const graph = document.querySelector('#levels').getContext('2d');
 const bins = new Uint32Array(56);
 const playButton = document.querySelector('#play');
 const presets = document.querySelector('#presets');
-const storageKey = 'art-viewer:v1:' + viewerProject.id;
 const statusLine = document.querySelector('#status');
-const defaults = viewerProject.modes.map((_, i) => viewerProject.createSample(i));
+const saveButton = document.querySelector('#save');
+const defaults = await viewerProject.loadSamples().catch(error => {
+  statusLine.textContent = 'サンプルを読み込めませんでした';
+  throw error;
+});
+const {works, writable, notice} = await loadWorks(defaults).catch(error => {
+  console.error(error);
+  return {works: [], writable: false, notice: '作品一覧を読み込めませんでした。再読み込みしてください'};
+});
+const samples = [...structuredClone(defaults), ...works.map(({work}) => structuredClone(work))];
+const workIds = [...defaults.map(() => null), ...works.map(({id}) => id)];
+const savedWorks = new Map(works.map(({id, work}) => [id, work]));
+const draftIds = new WeakMap();
 const toneStrip = document.querySelector('#color-tones');
-const toneStorageKey = storageKey + ':tones';
-const tones = defaults.map((sample, i) => ({name: viewerProject.modes[i], palette: sample.palette}));
-
-function validPalette(palette) {
-  return Array.isArray(palette) && palette.length >= 2 &&
-    palette.every(color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color));
-}
-function validStops({palette, stops}) {
-  return stops === undefined || (Array.isArray(stops) && stops.length === palette.length &&
-    stops[0] === 0 && stops.at(-1) === 1 &&
-    stops.every((stop, i) => Number.isFinite(stop) && (i === 0 || stop > stops[i - 1])));
-}
-function stopPositions({palette, stops}) {
-  return stops ?? palette.map((_, i) => i / (palette.length - 1));
-}
+const tones = defaults.map(({name, palette, stops}) => ({name, palette, stops}));
 try {
-  const stored = JSON.parse(localStorage.getItem(toneStorageKey) ?? '[]');
+  const stored = JSON.parse(localStorage.getItem(`art-viewer:v1:${viewerProject.id}:tones`) ?? '[]');
   for (const tone of stored) {
     if (typeof tone?.name === 'string' && tone.name.trim() && validPalette(tone.palette) && validStops(tone)) tones.push(tone);
   }
 } catch {
   console.warn('保存した色調を読み込めませんでした');
 }
-function within(value, min, max) {
-  return Number.isFinite(value) && value >= min && value <= max;
+function stopPositions({palette, stops}) {
+  return stops ?? palette.map((_, i) => i / (palette.length - 1));
 }
-function validParameters(object, parameters) {
-  return object && parameters.every(p => within(object[p.key], p.min, p.max));
-}
-function readSaved() {
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return null;
-    const data = JSON.parse(raw);
-    if (!data.version) {
-      data.samples.forEach((sample, mode) => {
-        const preset = defaults[mode];
-        sample.algorithm = {...preset.algorithm, ...sample.algorithm};
-        sample.palette = [...preset.palette];
-        sample.pieces = (sample.pieces ?? sample.vortices).map(old => {
-          const nearest = preset.pieces.reduce((a, b) =>
-            Math.hypot(b.x-old.x, b.y-old.y) < Math.hypot(a.x-old.x, a.y-old.y) ? b : a);
-          const base = preset.pieces[old.part] ?? nearest;
-          const {x, y, rx, ry, turn} = old;
-          return {...base, x, y, rx, ry, turn};
-        });
-        delete sample.vortices;
-      });
-      data.sources = data.sources.map(old => ({
-        ...Object.fromEntries(viewerProject.parameters.map(p => [p.key, p.initial])),
-        x: Math.round(old.x*720), y: Math.round(old.y*1280), rx: old.radius, ry: old.radius,
-        strength: old.strength, spacing: old.spacing, excludedModes: old.excludedModes
-      }));
-    }
-    if (Number.isInteger(data.selected) && within(data.selected, 0, data.samples.length - 1) &&
-        Array.isArray(data.samples) && data.samples.length >= defaults.length &&
-        data.samples.slice(defaults.length).every(work => typeof work.name === 'string' && work.name.trim()) &&
-        data.samples.every(sample => validParameters(sample.algorithm, viewerProject.algorithm) &&
-          validPalette(sample.palette) && validStops(sample) &&
-          Array.isArray(sample.pieces) && sample.pieces.every(v => validParameters(v, viewerProject.parameters))) &&
-        Array.isArray(data.sources) && data.sources.every(s => validParameters(s, viewerProject.parameters) &&
-          (s.excludedModes === undefined || (Array.isArray(s.excludedModes) &&
-            s.excludedModes.every(i => Number.isInteger(i) && within(i, 0, defaults.length - 1)))))) return data;
-    throw Error('invalid settings');
-  } catch {
-    statusLine.textContent = '保存設定を読み込めませんでした';
-    return null;
-  }
-}
-const saved = readSaved();
-const samples = saved?.samples ?? structuredClone(defaults);
-const sources = saved?.sources ?? [];
-function visibleSources() {
-  if (selected >= defaults.length) return [];
-  return sources.filter(source => !source.excludedModes?.includes(selected));
-}
+
 function markEdited() {
-  statusLine.textContent = '未保存';
+  if (writable) statusLine.textContent = '未保存';
   if (selected >= defaults.length) drawThumbnail(selected);
 }
 const drawProject = viewerProject.createRenderer(art.width, art.height);
@@ -114,7 +64,7 @@ let activeMarker;
 let editorDrag;
 let editorPosition;
 let pendingCopy;
-let selected = saved?.selected ?? 0;
+let selected = 0;
 let elapsed = 0;
 let started = performance.now();
 let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -122,7 +72,7 @@ let nextFrame;
 
 function render() {
   const seconds = (elapsed + (playing ? performance.now() - started : 0)) / 1000;
-  drawProject(frame.data, seconds, visibleSources(), samples[selected]);
+  drawProject(frame.data, seconds, [], samples[selected]);
   context.putImageData(frame, 0, 0);
   updateDot();
   bins.fill(0);
@@ -148,7 +98,9 @@ function refresh() {
 
 const nameInput = document.querySelector('#work-name');
 function newWork(name) {
-  return {name, algorithm: initialValues(viewerProject.algorithm), palette: [...defaults[0].palette], pieces: []};
+  const {palette, stops} = defaults[0];
+  return {version: 1, name, algorithm: initialValues(viewerProject.algorithm), palette: [...palette], pieces: [],
+    ...(stops && {stops: [...stops]})};
 }
 
 const cards = [];
@@ -162,7 +114,7 @@ function drawThumbnail(index) {
 }
 
 function addWorkButton(sample, index) {
-  const name = viewerProject.modes[index] ?? sample.name;
+  const {name} = sample;
   const card = document.createElement('div');
   card.className = 'preset-card';
   if (index === 0 || index === defaults.length) {
@@ -191,10 +143,11 @@ function addWorkButton(sample, index) {
     if (index === selected) return;
     closeEditor();
     cards[selected].setAttribute('aria-pressed', 'false');
+    if (selected < defaults.length) samples[selected] = structuredClone(defaults[selected]);
     selected = index;
     button.setAttribute('aria-pressed', 'true');
     showSample();
-    markEdited();
+    updateSaveStatus();
     refresh();
   };
 }
@@ -235,11 +188,9 @@ nameInput.onblur = () => {
   nameInput.value = name;
   if (name === work.name) return;
   work.name = name;
-  const button = cards[selected];
-  button.querySelector('.card-name').textContent = name;
-  button.setAttribute('aria-label', name);
   art.setAttribute('aria-label', name);
-  markEdited();
+  updateWorkCard(selected);
+  if (writable) statusLine.textContent = '未保存';
 };
 nameInput.onkeydown = event => {
   if (event.isComposing) return;
@@ -323,11 +274,11 @@ function placeMarker(marker, point) {
   marker.style.top = (point.y / 1280) * 100 + '%';
 }
 
-function addMarker(point, vortex) {
+function addMarker(point, ripple = false) {
   const marker = document.createElement('button');
   positions.set(marker, point);
-  marker.className = vortex ? 'marker vortex' : 'marker';
-  marker.setAttribute('aria-label', vortex ? '構成物を調整' : '波紋の構成物を調整');
+  marker.className = ripple ? 'marker' : 'marker vortex';
+  marker.setAttribute('aria-label', '構成物を調整');
   marker.setAttribute('aria-haspopup', 'dialog');
   marker.setAttribute('aria-expanded', 'false');
   placeMarker(marker, point);
@@ -426,13 +377,13 @@ function showSample() {
   cancelCopyPlacement();
   markers.replaceChildren();
   const sample = samples[selected];
-  for (const vortex of sample.pieces) addMarker(vortex, true);
-  for (const source of visibleSources()) addMarker(source, false);
+  for (const piece of sample.pieces) addMarker(piece);
   const presetName = document.querySelector('#sample-name');
-  presetName.textContent = viewerProject.modes[selected] ?? '';
-  nameInput.hidden = selected < defaults.length;
-  nameInput.value = sample.name ?? '';
-  art.setAttribute('aria-label', viewerProject.modes[selected] ?? sample.name);
+  const isSample = selected < defaults.length;
+  presetName.textContent = isSample ? sample.name : '';
+  nameInput.hidden = isSample;
+  nameInput.value = sample.name;
+  art.setAttribute('aria-label', sample.name);
   showSampleTone(sample);
   makeControls(document.querySelector('#work-controls'), viewerProject.algorithm, sample.algorithm, () => { markEdited(); refresh(); });
 }
@@ -449,10 +400,8 @@ surface.onclick = event => {
     x: event.detail ? Math.round(720 * (event.clientX - rect.left) / rect.width) : 360,
     y: event.detail ? Math.round(1280 * (event.clientY - rect.top) / rect.height) : 640
   });
-  const local = copy?.local ?? (selected >= defaults.length);
-  const list = local ? samples[selected].pieces : sources;
-  list.push(source);
-  const marker = addMarker(source, local);
+  samples[selected].pieces.push(source);
+  const marker = addMarker(source, copy?.ripple ?? (selected < defaults.length));
   cancelCopyPlacement();
   if (!copy) marker.click();
   markEdited();
@@ -460,7 +409,7 @@ surface.onclick = event => {
 };
 
 document.querySelector('#duplicate').onclick = () => {
-  pendingCopy = {source: structuredClone(activeSource), local: activeMarker.classList.contains('vortex')};
+  pendingCopy = {source: structuredClone(activeSource), ripple: !activeMarker.classList.contains('vortex')};
   closeEditor();
   resetSnap();
   artSurface.classList.add('placing-copy');
@@ -469,7 +418,7 @@ document.querySelector('#duplicate').onclick = () => {
 };
 
 document.querySelector('#remove').onclick = () => {
-  const list = activeMarker.classList.contains('vortex') ? samples[selected].pieces : sources;
+  const list = samples[selected].pieces;
   list.splice(list.indexOf(activeSource), 1);
   activeMarker.remove();
   closeEditor();
@@ -478,29 +427,74 @@ document.querySelector('#remove').onclick = () => {
   refresh();
 };
 
+function baseline(index) {
+  return defaults[index] ?? savedWorks.get(workIds[index]);
+}
+
+function updateSaveStatus() {
+  if (!writable) {
+    statusLine.textContent = notice;
+    return;
+  }
+  const current = samples[selected];
+  statusLine.textContent = JSON.stringify(current) === JSON.stringify(baseline(selected)) ? '' : '未保存';
+}
+
+function updateWorkCard(index) {
+  const {name} = samples[index];
+  const button = cards[index];
+  button.querySelector('.card-name').textContent = name;
+  button.setAttribute('aria-label', name);
+  drawThumbnail(index);
+}
+
 document.querySelector('#reset').onclick = () => {
   closeEditor();
-  samples[selected] = selected < defaults.length ? structuredClone(defaults[selected]) : newWork(samples[selected].name);
-  // New ripples are shared across modes. Reset their visibility only here.
-  for (const source of visibleSources()) {
-    source.excludedModes ??= [];
-    source.excludedModes.push(selected);
-    if (source.excludedModes.length === defaults.length) sources.splice(sources.indexOf(source), 1);
-  }
+  const original = baseline(selected);
+  samples[selected] = original ? structuredClone(original) : newWork(samples[selected].name);
+  if (selected >= defaults.length) updateWorkCard(selected);
   showSample();
-  markEdited();
+  updateSaveStatus();
   refresh();
 };
 
-document.querySelector('#save').onclick = () => {
+saveButton.onclick = async () => {
+  if (document.activeElement === nameInput) nameInput.blur();
+  const index = selected;
+  const draft = samples[index];
+  const snapshot = structuredClone(draft);
+  const id = workIds[index] ?? draftIds.get(draft) ?? crypto.randomUUID();
+  draftIds.set(draft, id);
+  saveButton.disabled = true;
+  statusLine.textContent = '保存中';
   try {
-    localStorage.setItem(storageKey, JSON.stringify({version: 3, selected, samples, sources}));
-    statusLine.textContent = '保存しました';
-  } catch {
-    statusLine.textContent = 'このブラウザに保存できませんでした';
+    await saveArtwork(id, snapshot);
+    savedWorks.set(id, snapshot);
+    if (index < defaults.length) {
+      const stillEditing = selected === index && samples[index] === draft;
+      const work = stillEditing ? structuredClone(draft) : structuredClone(snapshot);
+      const workIndex = samples.push(work) - 1;
+      workIds[workIndex] = id;
+      addWorkButton(work, workIndex);
+      if (!stillEditing) return;
+      cards[workIndex].click();
+      cards[workIndex].scrollIntoView({block: 'nearest', inline: 'nearest'});
+      if (selected === workIndex) nameInput.focus({preventScroll: true});
+    } else {
+      workIds[index] = id;
+      if (selected !== index) return;
+    }
+    statusLine.textContent = JSON.stringify(samples[selected]) === JSON.stringify(snapshot) ? '保存しました' : '保存後の変更があります';
+  } catch (error) {
+    console.error(error);
+    statusLine.textContent = '作品を保存できませんでした。再度お試しください';
+  } finally {
+    saveButton.disabled = false;
   }
 };
 showSample();
+saveButton.disabled = !writable;
+statusLine.textContent = notice;
 refresh();
 document.querySelector('#done').onclick = () => closeEditor(true);
 document.addEventListener('pointerdown', event => {
