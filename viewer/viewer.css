@@ -66,6 +66,7 @@ body.tracking, body.tracking *, body.tracking #surface { cursor: none; }
 
 .rack h2, .panel h2 { font: 500 12px system-ui, sans-serif; color: #bbb; margin: 14px 0 6px; }
 #algorithm label, #parameters label { grid-template-columns: 6em minmax(0, 1fr) 3em; }
+#color-tone { grid-column: 2 / -1; min-width: 0; padding: 4px; font: inherit; color: inherit; background: #171717; border: 1px solid #484848; border-radius: 4px; }
 #colors { display: flex; flex-wrap: wrap; gap: 3px; margin-block: 8px; }
 #colors button { width: 28px; height: 28px; border: 1px solid #444; border-radius: 4px; }
 #colors button:disabled { opacity: .35; }
