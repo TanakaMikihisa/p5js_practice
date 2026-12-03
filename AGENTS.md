@@ -15,7 +15,7 @@
 projects/
   README.md                   作品一覧
   iridescent-fields/          README.md（波の描き方・再現条件）
-    index.html              → sketch.js → paint → 画素バッファ
+    index.html              → sketch.js・viewer-project.js → 共通レンダラー → 画素バッファ
   archive/                    README.md（過去作品の選び方・各作品の式）
     一時コピーの index.html → 選んだ1本を sketch.js として読み込む
                               ascii.js / movingcircle.js / null2.js /
