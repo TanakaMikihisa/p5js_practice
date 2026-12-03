@@ -17,11 +17,15 @@
 projects/
   README.md                   作品一覧
   iridescent-fields/          README.md（波の描き方・再現条件）
-    index.html              → sketch.js・viewer-project.js → 共通レンダラー → 画素バッファ
+    index.html              → sketch.js・viewer-project.js → samples/index.json → サンプル設定 → 描画
+    samples/<sample-id>/      work.json（配布時の設定）
+    works/<work-id>/          work.json（保存した作品の設定）
   archive/                    README.md（過去作品の選び方・各作品の式）
     一時コピーの index.html → 選んだ1本を sketch.js として読み込む
                               ascii.js / movingcircle.js / null2.js /
                               painting.js / takkyu.js
+viewer/
+  index.html                → viewer.js → プロジェクトのサンプル設定・保存作品 → 描画
 ```
 
 ## 作品READMEの書き方

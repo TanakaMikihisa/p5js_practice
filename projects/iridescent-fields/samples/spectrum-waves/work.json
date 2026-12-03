@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "Spectrum waves",
+  "algorithm": {
+    "angle": -18,
+    "speed": 0.1,
+    "exposure": 1,
+    "grain": 1,
+    "seed": 241
+  },
+  "palette": [
+    "#b8cecf",
+    "#ac9b9b",
+    "#b8807e",
+    "#cf7c7a",
+    "#e97e7e",
+    "#fc7f80",
+    "#ff8281",
+    "#ff8881",
+    "#ff9883",
+    "#ffb183",
+    "#decf7f",
+    "#a8f07a",
+    "#5fff7a",
+    "#20ff8f",
+    "#1cf4b3",
+    "#36d8d1",
+    "#49bcec",
+    "#54a6ff",
+    "#60a5ff",
+    "#6db2ff",
+    "#7dc5fd",
+    "#9ce4f5"
+  ],
+  "pieces": [
+    {"x": 212, "y": 0, "angle": 10, "rx": 577, "ry": 10, "strength": 0.05, "spacing": 14, "radial": 0, "turn": -4.79, "phase": -172, "rate": 0, "sharpness": 2.6},
+    {"x": 184, "y": 156, "angle": 1, "rx": 569, "ry": 138, "strength": 1.2, "spacing": 206, "radial": 0, "turn": -2.27, "phase": 119, "rate": 0, "sharpness": 4.8},
+    {"x": 143, "y": 94, "angle": -3, "rx": 344, "ry": 395, "strength": 0.95, "spacing": 347, "radial": 0, "turn": -0.28, "phase": -116, "rate": 0, "sharpness": 4.05},
+    {"x": 305, "y": 355, "angle": -11, "rx": 619, "ry": 273, "strength": 0.95, "spacing": 251, "radial": 0, "turn": -1.22, "phase": 129, "rate": 0, "sharpness": 2.4},
+    {"x": 321, "y": 533, "angle": -7, "rx": 544, "ry": 218, "strength": 1.25, "spacing": 600, "radial": 0, "turn": -1.43, "phase": 115, "rate": 0, "sharpness": 1.6},
+    {"x": 717, "y": 193, "angle": 75, "rx": 334, "ry": 562, "strength": 0.45, "spacing": 600, "radial": 0, "turn": -1.92, "phase": -71, "rate": 0, "sharpness": 0.3},
+    {"x": 692, "y": 216, "angle": -41, "rx": 262, "ry": 58, "strength": 2, "spacing": 406, "radial": 0, "turn": -2.88, "phase": -94, "rate": 0, "sharpness": 2.5},
+    {"x": 423, "y": 494, "angle": 0, "rx": 321, "ry": 41, "strength": 1, "spacing": 157, "radial": 0, "turn": 4.46, "phase": -86, "rate": 0.02, "sharpness": 1.25},
+    {"x": 112, "y": 0, "angle": -3, "rx": 140, "ry": 62, "strength": 1.85, "spacing": 188, "radial": 0, "turn": -0.69, "phase": -98, "rate": 0.02, "sharpness": 3.1},
+    {"x": 455, "y": 20, "angle": 54, "rx": 103, "ry": 218, "strength": 0.4, "spacing": 433, "radial": 0, "turn": -3.62, "phase": -169, "rate": 0, "sharpness": 1.5},
+    {"x": 266, "y": 26, "angle": -25, "rx": 199, "ry": 259, "strength": 0.7, "spacing": 97, "radial": 0, "turn": -0.27, "phase": 33, "rate": 0, "sharpness": 0.9},
+    {"x": 145, "y": 582, "angle": 9, "rx": 235, "ry": 53, "strength": 2, "spacing": 266, "radial": 0, "turn": -1.01, "phase": -82, "rate": 0, "sharpness": 3.75},
+    {"x": 92, "y": 377, "angle": 13, "rx": 137, "ry": 32, "strength": 0.3, "spacing": 151, "radial": 0, "turn": -0.04, "phase": -29, "rate": 0.02, "sharpness": 1.15},
+    {"x": 497, "y": 514, "angle": 33, "rx": 1587, "ry": 1280, "strength": 0.05, "spacing": 600, "radial": 0, "turn": 1.28, "phase": 20, "rate": 0, "sharpness": 0.65},
+    {"x": 530, "y": 573, "angle": 35, "rx": 1548, "ry": 1280, "strength": 0.05, "spacing": 446, "radial": 0, "turn": 0.78, "phase": 148, "rate": 0, "sharpness": 2.3}
+  ]
+}
